@@ -1,0 +1,8 @@
+{
+  "name": "neva",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Juegos para tres en San Petersburgo",
+  "scripts": { "start": "node neva.cjs" },
+  "engines": { "node": ">=22" }
+}

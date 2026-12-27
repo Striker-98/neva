@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: neva
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: "true"
+    startCommand: node neva.cjs
+    healthCheckPath: /
+    envVars:
+      # Cifra las copias de sala que guardan los celulares.
+      - key: NEVA_CLAVE
+        generateValue: true
