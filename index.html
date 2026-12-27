@@ -2828,6 +2828,8 @@ const llave=()=>Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toStr
 const validar=c=>/^[A-HJ-NP-Z2-9]{7}$/.test(c);
 const error=(msg,salir=false)=>Object.assign(Error(msg),{salir});
 const fallo='No se pudo conectar. Verifica internet y que el celular que creó la sala siga con Nevá abierto.';
+const registro='No se pudo contactar con el servicio de salas (PeerJS).';
+const enlace='No se pudo abrir la conexión entre celulares. Mantén la sala abierta en el otro celular.';
 const perdida=()=>error('La sala caducó o tu lugar ya no está reservado. Vuelve a unirte.',true);
 const link=c=>/^https?:$/.test(location.protocol)?location.origin+location.pathname+'#s='+c:'';
 const api=window.Neva;
@@ -2939,7 +2941,7 @@ function abrir(id){
       listo=true;clearTimeout(t);if(peer===p)peer=null;
       p.destroy();reject(err);
     };
-    const t=setTimeout(()=>fracasar(error(fallo)),13000);
+    const t=setTimeout(()=>fracasar(error(registro)),13000);
     p.on('open',()=>{if(!listo){listo=true;clearTimeout(t);resolve(p)}});
     p.on('connection',c=>{if(p===peer&&id)recibir(c,servidor);else c.close()});
     p.on('disconnected',()=>{
@@ -2947,7 +2949,7 @@ function abrir(id){
       setTimeout(()=>{if(peer===p&&p.disconnected&&!p.destroyed)try{p.reconnect()}catch{}},1200);
     });
     p.on('error',e=>{
-      const err=error(e.type==='unavailable-id'?'La sala sigue abierta en otra pestaña. Vuelve a ella o crea otra sala.':fallo);
+      const err=error(e.type==='unavailable-id'?'La sala sigue abierta en otra pestaña. Vuelve a ella o crea otra sala.':registro);
       if(!listo)fracasar(err);
       else if(peer===p&&e.type==='peer-unavailable')proceso?.(error('No se encontró la sala. Revisa el código y comprueba que siga abierta.'));
     });
@@ -2967,18 +2969,19 @@ async function conectar(codigo){
   if(canal?.open&&canal.peer===raiz+codigo)return canal;
   if(abriendo)return abriendo;
   const intento=(async()=>{
+    if(peer?.disconnected&&!peer.destroyed)peer.destroy();
     if(!peer||peer.destroyed)await abrir();
     const c=peer.connect(raiz+codigo,{reliable:true,serialization:'json'});
     return new Promise((resolve,reject)=>{
       let listo=false;
-      const t=setTimeout(()=>fracaso(error(fallo)),14500);
+      const t=setTimeout(()=>fracaso(error(enlace)),14500);
       function fracaso(e){
         if(!listo){listo=true;clearTimeout(t);proceso=null;reject(e);c.close()}
         if(canal===c){canal=null;rechazarSolicitudes()}
       }
       proceso=fracaso;
-      c.on('error',()=>fracaso(error(fallo)));
-      c.on('close',()=>fracaso(error(fallo)));
+      c.on('error',()=>fracaso(error(enlace)));
+      c.on('close',()=>fracaso(error(enlace)));
       c.on('open',()=>{
         if(listo)return;
         listo=true;clearTimeout(t);proceso=null;canal=c;resolve(c);
@@ -3009,7 +3012,7 @@ function remoto(c,body,signal){
       clearTimeout(t);solicitudes.delete(n);signal?.removeEventListener('abort',cancelar);
       if(err)reject(err);else resolve(data);
     }
-    const t=setTimeout(()=>{fin(null,error(fallo));if(c===canal){canal=null;c.close()}},18000);
+    const t=setTimeout(()=>{fin(null,error('Se abrió la conexión, pero la sala no respondió a tiempo.'));if(c===canal){canal=null;c.close()}},18000);
     solicitudes.set(n,{fin});signal?.addEventListener('abort',cancelar,{once:true});
     if(signal?.aborted)return cancelar();
     try{c.send({n,body})}catch{fin(null,error(fallo))}
@@ -3365,7 +3368,12 @@ async function vigilar(){
       if(auth!==session)break;
       if(e.salir){fin(true);toast(e.message);break}
       if(e.name!=='AbortError'){
-        fallo=true;toast('Sin conexión. Reconectando a la sala…',4000);
+        if(movil&&!S){
+          fin();
+          toast('No se pudo retomar la sala. '+e.message,8000);
+          break;
+        }
+        fallo=true;toast(movil?e.message+' Reintentando…':'Sin conexión. Reconectando a la sala…',4000);
         await new Promise(resolve=>setTimeout(resolve,2400));
       }
     }finally{clearTimeout(watchdog)}
