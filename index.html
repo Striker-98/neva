@@ -2931,9 +2931,22 @@ function cerrar(){
   rechazarSolicitudes();
   antiguo?.destroy();
 }
+// Conserva las rutas originales de PeerJS y permite llegar a sus mismos
+// servidores TURN por TCP cuando la red no transporta UDP.
+function ampliarRutas(p){
+  const config=p.options?.config;
+  if(!config?.iceServers)return;
+  const iceServers=config.iceServers.map(server=>{
+    const urls=[].concat(server.urls);
+    const tcp=urls.filter(u=>/^turn:[^?]+$/i.test(u)).map(u=>u+'?transport=tcp');
+    return tcp.length?{...server,urls:[...new Set([...urls,...tcp])]}:server;
+  });
+  p.options.config={...config,iceServers};
+}
 function abrir(id){
   return new Promise((resolve,reject)=>{
     const p=id?new window.Peer(id,{secure:true,debug:0}):new window.Peer({secure:true,debug:0});
+    ampliarRutas(p);
     peer=p;
     let listo=false;
     const fracasar=err=>{
@@ -2974,14 +2987,26 @@ async function conectar(codigo){
     const c=peer.connect(raiz+codigo,{reliable:true,serialization:'json'});
     return new Promise((resolve,reject)=>{
       let listo=false;
-      const t=setTimeout(()=>fracaso(error(enlace)),14500);
+      let relevo=false,respuesta=false;
+      const pc=c.peerConnection;
+      pc?.addEventListener('icecandidate',e=>{
+        if(e.candidate?.type==='relay')relevo=true;
+      });
+      function diagnostico(){
+        respuesta=respuesta||!!pc?.remoteDescription;
+        if(!pc)return error(enlace);
+        if(!respuesta)return error('La sala no confirmó el enlace (E1). Mantén el juego visible en el celular que creó la sala.');
+        return error(relevo?'La sala respondió, pero no se abrió el canal de juego (E3).':'La sala respondió, pero este celular no consiguió una ruta de retransmisión (E2).');
+      }
+      pc?.addEventListener('signalingstatechange',()=>{if(pc.remoteDescription)respuesta=true});
+      const t=setTimeout(()=>fracaso(diagnostico()),21000);
       function fracaso(e){
         if(!listo){listo=true;clearTimeout(t);proceso=null;reject(e);c.close()}
         if(canal===c){canal=null;rechazarSolicitudes()}
       }
       proceso=fracaso;
-      c.on('error',()=>fracaso(error(enlace)));
-      c.on('close',()=>fracaso(error(enlace)));
+      c.on('error',()=>fracaso(diagnostico()));
+      c.on('close',()=>fracaso(diagnostico()));
       c.on('open',()=>{
         if(listo)return;
         listo=true;clearTimeout(t);proceso=null;canal=c;resolve(c);
